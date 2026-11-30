@@ -1224,8 +1224,7 @@ proc getStatusPeriod(
   if (localHead.slot >= peerHead.slot) and
      (localHead.slot < overseer.lastSeenHead.get.slot):
     # Peer's head slot is behind ours, but we still not in sync with network.
-    # So we need to refresh status information immediately.
-    return chronos.seconds(0)
+    return chronos.seconds(secondsPerSlot div 2)
 
   if peerHead.slot < overseer.lastSeenHead.get.slot:
     # Peer's head is behind network's peer head.
