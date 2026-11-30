@@ -1,4 +1,4 @@
-# Nimbus Eth2 (Beacon Chain)
+# Nimbus Eth2 (Beacon Chain) Fork for Vilnius University lab work
 
 [![Github Actions CI](https://github.com/status-im/nimbus-eth2/actions/workflows/ci.yml/badge.svg?branch=stable)](https://github.com/status-im/nimbus-eth2/actions/workflows/ci.yml?query=branch%3Astable)
 [![License: Apache](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
@@ -41,11 +41,11 @@ The [Quickstart](https://nimbus.guide/quick-start.html) in particular will help 
 
  The [Nimbus REST api](https://nimbus.guide/rest-api.html) is now available from:
 
-* http://testing.mainnet.beacon-api.nimbus.team/
-* http://unstable.mainnet.beacon-api.nimbus.team/
-* http://testing.hoodi.beacon-api.nimbus.team/
-* http://unstable.hoodi.beacon-api.nimbus.team/
-* http://unstable.sepolia.beacon-api.nimbus.team/
+- <http://testing.mainnet.beacon-api.nimbus.team/>
+- <http://unstable.mainnet.beacon-api.nimbus.team/>
+- <http://testing.hoodi.beacon-api.nimbus.team/>
+- <http://unstable.hoodi.beacon-api.nimbus.team/>
+- <http://unstable.sepolia.beacon-api.nimbus.team/>
 
 Note that right now these are very much unstable testing instances. They may be unresponsive at times - so **please do not rely on them for validating**. We may also disable them at any time.
 
@@ -53,13 +53,12 @@ Note that right now these are very much unstable testing instances. They may be 
 
 This [guide](https://nimbus.guide/migration.html) will take you through the basics of how to migrate to Nimbus from another client. See [here](https://nimbus.guide/migration-options.html) for advanced options.
 
-
 ## Related projects
 
-* [status-im/nimbus-eth1](https://github.com/status-im/nimbus-eth1/): Nimbus execution client
-* [ethereum/consensus-specs](https://github.com/ethereum/consensus-specs/tree/master/#stable-specifications): Consensus specification that this project implements
+- [status-im/nimbus-eth1](https://github.com/status-im/nimbus-eth1/): Nimbus execution client
+- [ethereum/consensus-specs](https://github.com/ethereum/consensus-specs/tree/master/#stable-specifications): Consensus specification that this project implements
 
-You can check where the beacon chain fits in the Ethereum ecosystem in our Two-Point-Oh series: https://our.status.im/tag/two-point-oh/
+You can check where the beacon chain fits in the Ethereum ecosystem in our Two-Point-Oh series: <https://our.status.im/tag/two-point-oh/>
 
 ## Donations
 
@@ -67,9 +66,9 @@ If you'd like to contribute to Nimbus development, our donation address is [`0x7
 
 ## Branch guide
 
-* `stable` - latest stable release - **this branch is recommended for most users**
-* `testing` - pre-release branch with features and bugfixes slated for the next stable release - this branch is suitable for use on testnets and for adventurous users that want to live on the edge.
-* `unstable` - main development branch against which PR's are merged - if you want to contribute to Nimbus, start here.
+- `stable` - latest stable release - **this branch is recommended for most users**
+- `testing` - pre-release branch with features and bugfixes slated for the next stable release - this branch is suitable for use on testnets and for adventurous users that want to live on the edge.
+- `unstable` - main development branch against which PR's are merged - if you want to contribute to Nimbus, start here.
 
 ## Developer resources
 
@@ -79,9 +78,9 @@ To get started with developing Nimbus itself, see the [developer handbook](https
 
 We provide several tools to interact with ETH2 and the data in the beacon chain:
 
-* [ncli](ncli/ncli.nim) - command line tool with pretty printers, SSZ decoders, state transition helpers to interact with Eth2 data structures and functions
-* [ncli_db](ncli/ncli_db.nim) - command line tool to perform surgery on the Nimbus sqlite database
-* [multinet](https://github.com/status-im/nimbus-eth2/tree/master/multinet) - a set of scripts to build and run several Eth2 clients locally
+- [ncli](ncli/ncli.nim) - command line tool with pretty printers, SSZ decoders, state transition helpers to interact with Eth2 data structures and functions
+- [ncli_db](ncli/ncli_db.nim) - command line tool to perform surgery on the Nimbus sqlite database
+- [multinet](https://github.com/status-im/nimbus-eth2/tree/master/multinet) - a set of scripts to build and run several Eth2 clients locally
 
 ## For researchers
 
@@ -159,10 +158,10 @@ Local testnets run for 4 epochs each, to test finalization. That happens only on
 
 Licensed and distributed under either of
 
-* MIT license: [LICENSE-MIT](LICENSE-MIT) or https://opensource.org/licenses/MIT
+- MIT license: [LICENSE-MIT](LICENSE-MIT) or <https://opensource.org/licenses/MIT>
 
 or
 
-* Apache License, Version 2.0: [LICENSE-APACHEv2](LICENSE-APACHEv2) or https://www.apache.org/licenses/LICENSE-2.0
+- Apache License, Version 2.0: [LICENSE-APACHEv2](LICENSE-APACHEv2) or <https://www.apache.org/licenses/LICENSE-2.0>
 
 at your option. These files may not be copied, modified, or distributed except according to those terms.
