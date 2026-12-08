@@ -985,7 +985,12 @@ suite "Response utilities test suite":
           (ConsensusFork.Gloas, 33, 33, 32, 0)
         ],
         @[(31, 31, 0), (32, 32, 31), (36, 36, 32)],
-         Result[seq[GloasBlockChainResultItem], string].err("Some blocks are missing in range")
+         Result[seq[GloasBlockChainResultItem], string].ok(
+          @[
+            (ConsensusFork.Gloas, 31, 31, 0, 0, 1),
+            (ConsensusFork.Gloas, 32, 32, 31, 0, 1),
+            (ConsensusFork.Gloas, 33, 33, 32, 0, 0)
+          ])
       ),
       (
         Slot(31)..Slot(36),

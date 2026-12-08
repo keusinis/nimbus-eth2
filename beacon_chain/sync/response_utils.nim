@@ -454,18 +454,17 @@ func combineResponse*(
   for slot in srange:
     var check = SyncResponseItem()
     if bindex >= len(blocks):
+      break # peers may truncate by-range responses, so envelopes past the last block are dropped
+    let bid = blocks[bindex][].toBlockHid()
+    if blocks[bindex][].kind < ConsensusFork.Gloas:
+      return err("Received block from incorrect fork")
+    if bid.slot < slot:
+      return err("The range of received blocks is not ordered correctly")
+    if bid.slot > slot:
       check.signedBlock = nil
     else:
-      let bid = blocks[bindex][].toBlockHid()
-      if blocks[bindex][].kind < ConsensusFork.Gloas:
-        return err("Received block from incorrect fork")
-      if bid.slot < slot:
-        return err("The range of received blocks is not ordered correctly")
-      if bid.slot > slot:
-        check.signedBlock = nil
-      else:
-        check.signedBlock = blocks[bindex]
-        inc(bindex)
+      check.signedBlock = blocks[bindex]
+      inc(bindex)
 
     if eindex >= len(envelopes):
       check.signedEnvelope = nil
