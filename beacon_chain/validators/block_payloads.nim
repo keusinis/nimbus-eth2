@@ -1114,7 +1114,8 @@ proc makeBlockAndMaybeEnvelopeForHeadAndSlot*(
         let
           parentId = state[].latest_block_id
           parentRequests =
-            if parentId.slot.epoch() >= node.dag.cfg.GLOAS_FORK_EPOCH:
+            if parentId.slot > GENESIS_SLOT and
+                parentId.slot.epoch() >= node.dag.cfg.GLOAS_FORK_EPOCH:
               let envelope = node.dag.db.getExecutionPayloadEnvelope(
                   parentId.root).valueOr:
                 return err("Proposal parent payload is missing")
