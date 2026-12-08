@@ -466,15 +466,17 @@ proc proposeBlockAux(
               else:
                 default(gloas.ExecutionRequests)
 
-          apply_parent_execution_payload(
-            node.dag.cfg,
-            state[].forky(fork).data,
-            parentExecutionRequests,
-            cache[],
-          ).isOkOr:
-            debug "Proposal failed to apply parent payload",
-              slot, head = shortLog(head), parentId = shortLog(parentId)
-            return head
+          # The genesis bid has no payload to apply; it would zero `latest_block_hash`
+          if parentId.slot > GENESIS_SLOT:
+            apply_parent_execution_payload(
+              node.dag.cfg,
+              state[].forky(fork).data,
+              parentExecutionRequests,
+              cache[],
+            ).isOkOr:
+              debug "Proposal failed to apply parent payload",
+                slot, head = shortLog(head), parentId = shortLog(parentId)
+              return head
 
           parentExecutionRequests
         else:

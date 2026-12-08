@@ -1122,13 +1122,15 @@ proc makeBlockAndMaybeEnvelopeForHeadAndSlot*(
               envelope.message.execution_requests
             else:
               default(consensusFork.ExecutionRequests)
-        apply_parent_execution_payload(
-          node.dag.cfg,
-          state[].forky(consensusFork).data,
-          parentRequests,
-          cache[],
-        ).isOkOr:
-          return err("Proposal failed to apply parent payload")
+        # The genesis bid has no payload to apply; it would zero `latest_block_hash`
+        if parentId.slot > GENESIS_SLOT:
+          apply_parent_execution_payload(
+            node.dag.cfg,
+            state[].forky(consensusFork).data,
+            parentRequests,
+            cache[],
+          ).isOkOr:
+            return err("Proposal failed to apply parent payload")
         parentRequests
       else:
         default(consensusFork.ExecutionRequests)
