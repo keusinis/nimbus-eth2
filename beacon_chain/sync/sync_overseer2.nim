@@ -331,7 +331,7 @@ func getSidecarsHorizon(
   withConsensusFork(fork):
     when consensusFork < ConsensusFork.Fulu:
       raiseAssert "Incorrect fork"
-    elif consensusFork <= ConsensusFork.Gloas:
+    elif consensusFork <= ConsensusFork.Eip8321:
       dag.cfg.MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS * SLOTS_PER_EPOCH
     else:
       raiseAssert "Unsupported fork"
@@ -1194,7 +1194,7 @@ proc verifyBlock(
 ): Future[Result[void, SyncVerifierError]] {.
   async: (raw: true, raises: [CancelledError]).} =
   withBlck(signedBlock[]):
-    when consensusFork <= ConsensusFork.Gloas:
+    when consensusFork <= ConsensusFork.Eip8321:
       verifyBlock(overseer, forkyBlck, maybeFinalized)
     else:
       raiseAssert "Unsupported fork!"
