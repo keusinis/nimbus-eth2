@@ -250,7 +250,8 @@ func needsUpdate*(
   # the dependent root for attestation duties and not block proposal -
   # however, the risk of a proposer reordering in the last epoch is small
   # and the action tracker is speculative in nature.
-  tracker.attesterDepRoot !=
+  # Epochs 0 and 1 share the genesis dependent root, so also check the epoch.
+  tracker.lastCalculatedEpoch < epoch or tracker.attesterDepRoot !=
     state.dependent_root(if epoch > Epoch(0): epoch - 1 else: epoch)
 
 func updateActions*(
