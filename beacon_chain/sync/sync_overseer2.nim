@@ -1011,7 +1011,9 @@ proc updatePeer(
         sidecarsMissed, envelopeMissed, src)
 
   if missingParentRoot.isSome() and
-     (missingParentRoot.get() != GenesisCheckpoint.root):
+     (missingParentRoot.get() != GenesisCheckpoint.root) and
+     # Skip parents already in ChainDAG; SyncDag doesn't always track them.
+     overseer.consensusManager.dag.getBlockRef(missingParentRoot.get()).isNone():
     if not(isNil(peerEntry)):
       peerEntry.pendingRoots.add(missingParentRoot.get())
     else:
@@ -1751,7 +1753,11 @@ proc doRootSyncStep(
     if roots.countIt(it in peerKnownRoots) > 0:
       # Apply a penalty to a peer only when the `block_root` is known.
       peer.updateScore(PeerScoreNoValues)
-    return false
+      return false
+    # Peer lacks these roots (e.g. it's behind); free them for other peers.
+    for root in roots:
+      overseer.sdag.restoreDownload(root, DagEntity.Blocks)
+    return true
 
   debug "Blocks by root passed response validation",
     blocks = slimLog(blocks.asSeq()), blocks_count = len(blocks)
