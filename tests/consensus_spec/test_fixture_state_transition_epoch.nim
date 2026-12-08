@@ -81,7 +81,9 @@ template epochProcessingSuite(consensusFork: static ConsensusFork): untyped =
     process_slashings(state, info.balances.current_epoch)
     Result[void, cstring].ok()
 
-  when consensusFork < ConsensusFork.Heze:
+  # Eth1 data reset tests stop at Heze's ancestors, which excludes Eip8321
+  when consensusFork < ConsensusFork.Heze and
+      consensusFork != ConsensusFork.Eip8321:
     runSuite(consensusFork, Eth1DataResetDir, "Eth1 data reset"):
       process_eth1_data_reset(state)
       Result[void, cstring].ok()
@@ -181,12 +183,20 @@ template epochProcessingSuite(consensusFork: static ConsensusFork): untyped =
       process_ptc_window(state, cache)
       Result[void, cstring].ok()
 
+  when consensusFork == ConsensusFork.Eip8321:
+    const PendingRandaoCommitmentsDir = RootDir/"pending_randao_commitments"
+
+    runSuite(consensusFork, PendingRandaoCommitmentsDir,
+        "Pending RANDAO commitments"):
+      process_pending_randao_commitments(state)
+
   const expectedDirs = block:
     var s = @[
       JustificationFinalizationDir, RegistryUpdatesDir, SlashingsDir,
       EffectiveBalanceUpdatesDir, SlashingsResetDir,
       RandaoMixesResetDir, RewardsAndPenaltiesDir]
-    when consensusFork < ConsensusFork.Heze:
+    when consensusFork < ConsensusFork.Heze and
+        consensusFork != ConsensusFork.Eip8321:
       s.add(Eth1DataResetDir)
     when consensusFork == ConsensusFork.Phase0:
       s.add(ParticipationRecordsDir)
@@ -207,6 +217,8 @@ template epochProcessingSuite(consensusFork: static ConsensusFork): untyped =
       s.add(PendingDepositsChurnDir)
     when consensusFork >= ConsensusFork.Gloas:
       s.add(PtcWindowDir)
+    when consensusFork == ConsensusFork.Eip8321:
+      s.add(PendingRandaoCommitmentsDir)
     s
 
   when consensusFork == ConsensusFork.Phase0:

@@ -547,6 +547,8 @@ proc forkIndex(
   elif fork == ConsensusFork.Heze:
     debugHezeComment "add hezeIndex to ProvenProperty"
     prop.gloasIndex
+  elif fork == ConsensusFork.Eip8321:
+    prop.gloasIndex
   else:
     static: raiseAssert "Unknown fork " & $fork
 

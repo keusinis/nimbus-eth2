@@ -20,6 +20,7 @@ from ./spec/datatypes/electra import
 from ./spec/datatypes/gloas import
   Builder, BuilderPendingPayment, BuilderPendingWithdrawal, ExecutionPayloadBid
 from ./spec/datatypes/heze import ExecutionPayloadBid
+from ./spec/datatypes/eip8321 import PendingRandaoCommitment
 
 type
   # https://github.com/ethereum/consensus-specs/blob/v1.4.0/specs/phase0/beacon-chain.md#beaconstate
@@ -715,3 +716,125 @@ type
     ptc_window*:
       HashArray[Limit ((2 + MIN_SEED_LOOKAHEAD) * SLOTS_PER_EPOCH),
         HashArray[Limit PTC_SIZE, uint64]]
+
+  # Memory-representation-equivalent to a Eip8321 BeaconState for in-place SSZ
+  # reading and writing
+  Eip8321BeaconStateNoImmutableValidators* {.sszActiveFields: [
+      1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+      1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+      1, 1, 1, 1, 1, 1, 1, 1].} = object
+    # Versioning
+    genesis_time*: uint64
+    genesis_validators_root*: Eth2Digest
+    slot*: Slot
+    fork*: Fork
+
+    # History
+    latest_block_header*: BeaconBlockHeader
+      ## `latest_block_header.state_root == ZERO_HASH` temporarily
+
+    block_roots*: HashArray[Limit SLOTS_PER_HISTORICAL_ROOT, Eth2Digest]
+      ## Needed to process attestations, older to newer
+
+    state_roots*: HashArray[Limit SLOTS_PER_HISTORICAL_ROOT, Eth2Digest]
+    historical_roots*: HashList[Eth2Digest, Limit HISTORICAL_ROOTS_LIMIT]
+      ## Frozen in Capella, replaced by historical_summaries
+
+    # Eth1
+    eth1_data*: Eth1Data
+    eth1_data_votes*:
+      HashList[Eth1Data, Limit(EPOCHS_PER_ETH1_VOTING_PERIOD * SLOTS_PER_EPOCH)]
+    eth1_deposit_index*: uint64
+
+    # Registry
+    # [Modified in Gloas:EIP7688]
+    validators*: HashSeq[ValidatorStatusCapella]
+    # [Modified in Gloas:EIP7688]
+    balances*: HashSeq[Gwei]
+
+    # Randomness
+    randao_mixes*: HashArray[Limit EPOCHS_PER_HISTORICAL_VECTOR, Eth2Digest]
+
+    # Slashings
+    slashings*: HashArray[Limit EPOCHS_PER_SLASHINGS_VECTOR, Gwei]
+      ## Per-epoch sums of slashed effective balances
+
+    # Participation
+    # [Modified in Gloas:EIP7688]
+    previous_epoch_participation*: gloas.EpochParticipationFlags
+    # [Modified in Gloas:EIP7688]
+    current_epoch_participation*: gloas.EpochParticipationFlags
+
+    # Finality
+    justification_bits*: JustificationBits
+      ## Bit set for every recent justified epoch
+
+    previous_justified_checkpoint*: Checkpoint
+    current_justified_checkpoint*: Checkpoint
+    finalized_checkpoint*: Checkpoint
+
+    # Inactivity
+    # [Modified in Gloas:EIP7688]
+    inactivity_scores*: gloas.InactivityScores
+
+    # Light client sync committees
+    current_sync_committee*: SyncCommittee
+    next_sync_committee*: SyncCommittee
+
+    # [New in Gloas:EIP7732]
+    latest_block_hash*: Eth2Digest
+
+    # Withdrawals
+    next_withdrawal_index*: WithdrawalIndex
+    next_withdrawal_validator_index*: uint64
+
+    # Deep history valid from Capella onwards
+    historical_summaries*:
+      HashList[HistoricalSummary, Limit HISTORICAL_ROOTS_LIMIT]
+
+    deposit_requests_start_index*: uint64  # [New in Electra:EIP6110]
+    deposit_balance_to_consume*: Gwei  # [New in Electra:EIP7251]
+    exit_balance_to_consume*: Gwei  # [New in Electra:EIP7251]
+    earliest_exit_epoch*: Epoch  # [New in Electra:EIP7251]
+    consolidation_balance_to_consume*: Gwei  # [New in Electra:EIP7251]
+    earliest_consolidation_epoch*: Epoch  # [New in Electra:EIP7251]
+    # [Modified in Gloas:EIP7688]
+    pending_deposits*: HashSeq[PendingDeposit]
+      ## [New in Electra:EIP7251]
+
+    # [New in Electra:EIP7251]
+    # [Modified in Gloas:EIP7688]
+    pending_partial_withdrawals*: HashSeq[PendingPartialWithdrawal]
+    # [Modified in Gloas:EIP7688]
+    pending_consolidations*: HashSeq[PendingConsolidation]
+
+    # [New in Fulu:EIP7917]
+    proposer_lookahead*:
+      HashArray[Limit ((MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH), uint64]
+
+    # [New in Gloas:EIP7732]
+    builders*: HashSeq[Builder]
+    # [New in Gloas:EIP7732]
+    next_withdrawal_builder_index*: uint64
+    # [New in Gloas:EIP7732]
+    execution_payload_availability*: BitArray[int(SLOTS_PER_HISTORICAL_ROOT)]
+    # [New in Gloas:EIP7732]
+    builder_pending_payments*:
+      HashArray[Limit 2 * SLOTS_PER_EPOCH, BuilderPendingPayment]
+    # [New in Gloas:EIP7732]
+    builder_pending_withdrawals*: HashSeq[BuilderPendingWithdrawal]
+
+    # Execution
+    latest_execution_payload_bid*: gloas.ExecutionPayloadBid
+      ## [Modified in Gloas:EIP7732]
+
+    # [New in Gloas:EIP7732]
+    payload_expected_withdrawals*: HashSeq[Withdrawal]
+    ptc_window*:
+      HashArray[Limit ((2 + MIN_SEED_LOOKAHEAD) * SLOTS_PER_EPOCH),
+        HashArray[Limit PTC_SIZE, uint64]]
+
+    # [New in EIP8321]
+    randao_commitments*: HashSeq[Eth2Digest]
+    # [New in EIP8321]
+    pending_randao_commitments*: HashSeq[PendingRandaoCommitment]

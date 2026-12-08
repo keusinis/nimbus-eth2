@@ -19,7 +19,7 @@ import
   nimcrypto/utils as ncrutils,
   ../[conf, filepath, beacon_clock],
   ../networking/network_metadata,
-  ./validator_pool
+  ./[hash_chain, validator_pool]
 
 from std/terminal import
   ForegroundColor, Style, readPasswordFromStdin, getch, resetAttributes,
@@ -28,7 +28,7 @@ from std/wordwrap import wrapWords
 from zxcvbn import passwordEntropy
 
 export
-  keystore, validator_pool, crypto, rand, Web3SignerUrl
+  keystore, validator_pool, hash_chain, crypto, rand, Web3SignerUrl
 
 when defined(windows):
   import stew/[windows/acl]

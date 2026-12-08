@@ -258,7 +258,7 @@ proc attemptGetBlobs*(
 
 proc getCustodyCellsV4(
     self: GetBlobsServiceRef,
-    blck: gloas.SignedBeaconBlock,
+    blck: gloas.SignedBeaconBlock | eip8321.SignedBeaconBlock,
     custody: ColumnMap
 ): Future[Opt[CustodyCells]] {.async: (raises: [CancelledError]).} =
   let
@@ -295,7 +295,8 @@ proc getCustodyCellsV4(
 
 proc attemptGetBlobs*(
     self: GetBlobsServiceRef,
-    blck: gloas.SignedBeaconBlock) {.async: (raises: [CancelledError]).} =
+    blck: gloas.SignedBeaconBlock | eip8321.SignedBeaconBlock
+) {.async: (raises: [CancelledError]).} =
   ## Gloas variant: invoked directly with the gossiped block, because Gloas
   ## blocks don't sit in the sidecarless quarantine — they're enqueued
   ## immediately with `noSidecars`, and the column sidecars are needed by the
@@ -466,7 +467,7 @@ proc consumeBlockGossip(
         withBlck(event.blck):
           when consensusFork == ConsensusFork.Fulu:
             await self.attemptGetBlobs(forkyBlck.root)
-          elif consensusFork == ConsensusFork.Gloas:
+          elif consensusFork in [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
             await self.attemptGetBlobs(forkyBlck)
           else:
             discard

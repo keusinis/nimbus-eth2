@@ -565,7 +565,8 @@ template validateBeaconBlockPerFork(
     dag: ChainDAGRef,
     quarantine: ref Quarantine,
     envelopeQuarantine: ref EnvelopeQuarantine,
-    signed_beacon_block: gloas.SignedBeaconBlock | heze.SignedBeaconBlock,
+    signed_beacon_block: gloas.SignedBeaconBlock | heze.SignedBeaconBlock |
+                         eip8321.SignedBeaconBlock,
     parent: BlockRef): untyped =
   template blck: untyped = signed_beacon_block.message
   template bid: untyped = blck.body.signed_execution_payload_bid.message
@@ -1495,6 +1496,64 @@ proc validateBlsToExecutionChange*(
   # Send notification about new BLS to execution change via callback
   if not(isNil(pool.onBLSToExecutionChangeReceived)):
     pool.onBLSToExecutionChangeReceived(signed_address_change)
+
+  return ok()
+
+# https://github.com/lukassta/consensus-specs/blob/v1.7.0-eip8321.2/specs/_features/eip8321/p2p-interface.md#randao_commitment_registration
+proc validateRandaoCommitmentRegistration*(
+    pool: ValidatorChangePool, batchCrypto: ref BatchCrypto,
+    registration: SignedRandaoCommitmentRegistration,
+    wallTime: BeaconTime
+): Future[Result[void, ValidationError]] {.async: (raises: [CancelledError]).} =
+  # [IGNORE] This is the first valid randao_commitment_registration received
+  # for the validator
+  if pool.isSeen(registration):
+    return errIgnore(
+      "SignedRandaoCommitmentRegistration: already seen registration for this validator")
+
+  # [IGNORE] The head state has upgraded to EIP8321
+  # [REJECT] The validator index is valid
+  # [REJECT] The commitment is not zero
+  # [IGNORE] The validator has no registered commitment
+  # [IGNORE] The validator has no pending commitment
+  # [REJECT] The signature is valid
+  withState(pool.dag.headState):
+    when consensusFork != ConsensusFork.Eip8321:
+      return errIgnore(
+        "SignedRandaoCommitmentRegistration: can't validate against pre-Eip8321 state")
+    else:
+      let index = registration.message.validator_index
+      if index < forkyState.data.validators.lenu64 and
+          registration.message.commitment != default(Eth2Digest) and
+          forkyState.data.has_randao_commitment(index):
+        return errIgnore(
+          "SignedRandaoCommitmentRegistration: commitment already registered or pending")
+      let res = check_randao_commitment_registration(
+        pool.dag.cfg.GENESIS_FORK_VERSION, forkyState.data, registration,
+        {skipBlsValidation})
+      if res.isErr:
+        return pool.checkedReject(res.error)
+
+      # Registration signatures are batch-verified
+      let
+        pubkey = pool.dag.validatorKey(index).valueOr:
+          return pool.checkedReject(
+            "SignedRandaoCommitmentRegistration: unknown validator pubkey")
+        deferredCrypto = batchCrypto.scheduleRandaoCommitmentRegistrationCheck(
+          pool.dag.cfg.GENESIS_FORK_VERSION, registration, pubkey)
+      if deferredCrypto.isErr():
+        return pool.checkedReject(deferredCrypto.error)
+
+      let (cryptoFut, _) = deferredCrypto.get()
+      case await cryptoFut
+      of BatchResult.Invalid:
+        return pool.checkedReject(
+          "SignedRandaoCommitmentRegistration: invalid signature")
+      of BatchResult.Timeout:
+        return errIgnore(
+          "SignedRandaoCommitmentRegistration: timeout checking signature")
+      of BatchResult.Valid:
+        discard  # keep going only in this case
 
   return ok()
 

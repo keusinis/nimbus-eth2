@@ -11,7 +11,7 @@ import
   std/[lists, sets, tables],
   results, metrics,
   ../spec/[presets, column_map, block_id],
-  ../spec/datatypes/[fulu, gloas],
+  ../spec/datatypes/[fulu, gloas, eip8321],
   ../beacon_chain_db_quarantine
 
 from std/sequtils import mapIt, toSeq
@@ -556,7 +556,7 @@ func hasSidecars*(
 
 func hasSidecars*(
     quarantine: GloasColumnQuarantine,
-    blck: gloas.SignedBeaconBlock,
+    blck: gloas.SignedBeaconBlock | eip8321.SignedBeaconBlock,
 ): bool =
   ## Function returns ``true`` if quarantine has all the columns for block
   ## ``blck`` with block root ``blockRoot``.

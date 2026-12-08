@@ -924,3 +924,88 @@ suite "saveKeystore()":
 
       namesEqual(validatorPubKeys,
                  [MultipleKeystoreNames[0], MultipleKeystoreNames[1]])
+
+suite "Hash chain secret":
+  test "Encrypted round trip and wrong password":
+    let
+      dir = testDataDir / "hash_chain"
+      hdir = dir / "hash_chains"
+      sdir = dir / "secrets"
+      pubkey = ValidatorPrivKey.fromRaw(
+        hexToSeqByte(MultiplePrivateKeys[0])).get().toPubKey().toPubKey()
+      secret = generateHashChainSecret(rng[])
+      secretHex = byteutils.toHex(secret.data)
+      path = hashChainSecretPath(hdir, pubkey)
+      pwdPath = hashChainPasswordPath(sdir, pubkey)
+    defer:
+      try: os.removeDir(dir)
+      except OSError: discard
+
+    check:
+      loadHashChainSecret(hdir, sdir, pubkey).get().isNone
+      saveHashChainSecret(rng[], hdir, sdir, pubkey, secret).isOk
+      fileExists(pwdPath)
+      secretHex notin readAllChars(path).get()
+      loadHashChainSecret(hdir, sdir, pubkey).get() ==
+        Opt.some(secret)
+
+      secureWriteFile(pwdPath, "wrong").isOk
+      loadHashChainSecret(hdir, sdir, pubkey).isErr
+
+  test "Get or create persists a new secret and then reuses it":
+    let
+      dir = testDataDir / "hash_chain"
+      hdir = dir / "hash_chains"
+      sdir = dir / "secrets"
+      pubkey = ValidatorPrivKey.fromRaw(
+        hexToSeqByte(MultiplePrivateKeys[0])).get().toPubKey().toPubKey()
+    defer:
+      try: os.removeDir(dir)
+      except OSError: discard
+
+    let created = getOrCreateHashChainSecret(rng[], hdir, sdir, pubkey)
+    check:
+      created.isOk
+      loadHashChainSecret(hdir, sdir, pubkey).get() ==
+        Opt.some(created.get.secret)
+      compute_hash_chain_commitment(created.get.secret, HashChainLength) ==
+        Opt.some(created.get.commitment)
+      getOrCreateHashChainSecret(rng[], hdir, sdir, pubkey) == created
+
+  test "Get or create never replaces an unreadable secret":
+    let
+      dir = testDataDir / "hash_chain"
+      hdir = dir / "hash_chains"
+      sdir = dir / "secrets"
+      pubkey = ValidatorPrivKey.fromRaw(
+        hexToSeqByte(MultiplePrivateKeys[0])).get().toPubKey().toPubKey()
+      path = hashChainSecretPath(hdir, pubkey)
+    defer:
+      try: os.removeDir(dir)
+      except OSError: discard
+
+    check:
+      saveHashChainSecret(
+        rng[], hdir, sdir, pubkey, generateHashChainSecret(rng[])).isOk
+      secureWriteFile(hashChainPasswordPath(sdir, pubkey), "wrong").isOk
+    let stored = readAllChars(path).get()
+    check:
+      getOrCreateHashChainSecret(rng[], hdir, sdir, pubkey).isErr
+      readAllChars(path).get() == stored
+
+  test "Commitment and reveals from checkpoints":
+    let secret = generateHashChainSecret(rng[])
+    var links = @[secret]
+    for _ in 0 ..< HashChainLength:
+      links.add compute_hash_chain_link(links[^1])
+    var chain = HashChain.init(secret)
+    check:
+      compute_hash_chain_commitment(secret, HashChainLength) ==
+        Opt.some(links[^1])
+      compute_hash_chain_commitment(default(Eth2Digest), 8).isNone
+      chain.getHashChainReveal(links[^1]) == Opt.some(links[^2])
+      chain.getHashChainReveal(links[^2]) == Opt.some(links[^3])
+      chain.getHashChainReveal(links[1000]) == Opt.some(links[999])
+      chain.getHashChainReveal(links[1]) == Opt.some(links[0])
+      chain.getHashChainReveal(links[^1]) == Opt.some(links[^2])
+      chain.getHashChainReveal(secret).isNone

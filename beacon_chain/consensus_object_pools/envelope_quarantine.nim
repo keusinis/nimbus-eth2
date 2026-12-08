@@ -168,7 +168,7 @@ func addUntrustedOrphan*(
 
 func popOrphan*(
     self: var EnvelopeQuarantine,
-    blck: gloas.SignedBeaconBlock | heze.SignedBeaconBlock,
+    blck: gloas.SignedBeaconBlock | heze.SignedBeaconBlock | eip8321.SignedBeaconBlock,
 ): Opt[SignedExecutionPayloadEnvelope] =
   ## Pop orphaned envelope from trusted source
   let builderIdx =
@@ -183,7 +183,7 @@ func popOrphan*(
 
 func popUntrustedOrphans*(
     self: var EnvelopeQuarantine,
-    blck: gloas.SignedBeaconBlock | heze.SignedBeaconBlock,
+    blck: gloas.SignedBeaconBlock | heze.SignedBeaconBlock | eip8321.SignedBeaconBlock,
 ): seq[SignedExecutionPayloadEnvelope] =
   ## Pop orphaned envelope from untrusted source
   let builderIdx =

@@ -15,7 +15,9 @@ import
   ../spec/helpers,
   ./[attestation_pool, blockchain_dag]
 
-from ../spec/beaconstate import check_bls_to_execution_change
+from ../spec/beaconstate import
+  check_bls_to_execution_change, check_randao_commitment_registration,
+  has_randao_commitment
 from ../spec/state_transition_block import
   check_attester_slashing, check_proposer_slashing, check_voluntary_exit
 
@@ -28,6 +30,8 @@ const
 
   # For Capella launch; scale back later
   BLS_TO_EXECUTION_CHANGES_BOUND = 16384'u64
+
+  RANDAO_COMMITMENT_REGISTRATIONS_BOUND = 16384'u64
 
 type
   OnVoluntaryExitCallback =
@@ -59,6 +63,14 @@ type
     bls_to_execution_changes_api*: Deque[SignedBLSToExecutionChange]  ## \
     ## Not a function of chain DAG branch; just used as a FIFO queue for blocks
 
+    randao_commitment_registrations_gossip*:
+      Deque[SignedRandaoCommitmentRegistration]  ## \
+    ## Not a function of chain DAG branch; just used as a FIFO queue for blocks
+
+    randao_commitment_registrations_api*:
+      Deque[SignedRandaoCommitmentRegistration]  ## \
+    ## Not a function of chain DAG branch; just used as a FIFO queue for blocks
+
     prior_seen_attester_slashed_indices: HashSet[uint64] ## \
     ## Records attester-slashed indices seen. Share these across attester
     ## slashing types.
@@ -71,6 +83,9 @@ type
 
     prior_seen_bls_to_execution_change_indices: HashSet[uint64] ##\
     ## Records BLS to execution change indices seen.
+
+    prior_seen_randao_commitment_registration_indices: HashSet[uint64] ##\
+    ## Records RANDAO commitment registration indices seen.
 
     dag*: ChainDAGRef
     attestationPool: ref AttestationPool
@@ -105,6 +120,10 @@ func init*(T: type ValidatorChangePool, dag: ChainDAGRef,
       # given large bound, allow to grow dynamically rather than statically
       # allocate all at once
       initDeque[SignedBLSToExecutionChange](initialSize = 1024),
+    randao_commitment_registrations_gossip:
+      initDeque[SignedRandaoCommitmentRegistration](initialSize = 1024),
+    randao_commitment_registrations_api:
+      initDeque[SignedRandaoCommitmentRegistration](initialSize = 1024),
     dag: dag,
     attestationPool: attestationPool,
     onVoluntaryExitReceived: onVoluntaryExit,
@@ -114,11 +133,11 @@ func init*(T: type ValidatorChangePool, dag: ChainDAGRef,
 
 func addValidatorChangeMessage(
     subpool: var auto, seenpool: var auto, validatorChangeMessage: auto,
-    bound: static[uint64]) =
+    bound: static[uint64], evictSeen: static bool = false) =
   # Prefer newer to older validator change messages
   while subpool.lenu64 >= bound:
-    # TODO remove temporary workaround once capella happens
-    when bound == BLS_TO_EXECUTION_CHANGES_BOUND:
+    # Evicted messages can be received again
+    when evictSeen:
       seenpool.excl subpool.popFirst().message.validator_index
     else:
       discard subpool.popFirst()
@@ -135,6 +154,10 @@ iterator getValidatorIndices(voluntary_exit: SignedVoluntaryExit): uint64 =
 iterator getValidatorIndices(
     bls_to_execution_change: SignedBLSToExecutionChange): uint64 =
   yield bls_to_execution_change.message.validator_index
+
+iterator getValidatorIndices(
+    registration: SignedRandaoCommitmentRegistration): uint64 =
+  yield registration.message.validator_index
 
 func isSeen*(
     pool: ValidatorChangePool,
@@ -155,6 +178,19 @@ func isSeen*(pool: ValidatorChangePool, msg: SignedVoluntaryExit): bool =
 func isSeen*(pool: ValidatorChangePool, msg: SignedBLSToExecutionChange): bool =
   msg.message.validator_index in
     pool.prior_seen_bls_to_execution_change_indices
+
+func isSeen*(
+    pool: ValidatorChangePool, msg: SignedRandaoCommitmentRegistration): bool =
+  msg.message.validator_index in
+    pool.prior_seen_randao_commitment_registration_indices
+
+func needsRandaoCommitmentRegistration*(
+    pool: ValidatorChangePool, state: eip8321.BeaconState,
+    index: uint64): bool =
+  ## The validator has no commitment registered, pending or in the pool
+  index < state.validators.lenu64 and
+    not state.has_randao_commitment(index) and
+    index notin pool.prior_seen_randao_commitment_registration_indices
 
 func addMessage*(
     pool: var ValidatorChangePool,
@@ -194,11 +230,25 @@ func addMessage*(
   template addMessageAux(subpool) =
     addValidatorChangeMessage(
       subpool, pool.prior_seen_bls_to_execution_change_indices, msg,
-      BLS_TO_EXECUTION_CHANGES_BOUND)
+      BLS_TO_EXECUTION_CHANGES_BOUND, evictSeen = true)
   if localPriorityMessage:
     addMessageAux(pool.bls_to_execution_changes_api)
   else:
     addMessageAux(pool.bls_to_execution_changes_gossip)
+
+func addMessage*(
+    pool: var ValidatorChangePool, msg: SignedRandaoCommitmentRegistration,
+    localPriorityMessage: bool) =
+  pool.prior_seen_randao_commitment_registration_indices.incl(
+    msg.message.validator_index)
+  template addMessageAux(subpool) =
+    addValidatorChangeMessage(
+      subpool, pool.prior_seen_randao_commitment_registration_indices, msg,
+      RANDAO_COMMITMENT_REGISTRATIONS_BOUND, evictSeen = true)
+  if localPriorityMessage:
+    addMessageAux(pool.randao_commitment_registrations_api)
+  else:
+    addMessageAux(pool.randao_commitment_registrations_gossip)
 
 proc validateValidatorChangeMessage(
     _: RuntimeConfig, state: ForkyBeaconState, msg: ProposerSlashing): bool =
@@ -215,6 +265,15 @@ proc validateValidatorChangeMessage(
     cfg: RuntimeConfig, state: ForkyBeaconState,
     msg: SignedBLSToExecutionChange): bool =
   check_bls_to_execution_change(cfg.GENESIS_FORK_VERSION, state, msg, {}).isOk
+proc validateValidatorChangeMessage(
+    cfg: RuntimeConfig, state: ForkyBeaconState,
+    msg: SignedRandaoCommitmentRegistration): bool =
+  when typeof(state).kind == ConsensusFork.Eip8321:
+    # Signature was verified when the message entered the pool
+    check_randao_commitment_registration(
+      cfg.GENESIS_FORK_VERSION, state, msg, {skipBlsValidation}).isOk
+  else:
+    false
 
 proc getValidatorChangeMessagesForBlock(
     subpool: var Deque, cfg: RuntimeConfig, state: ForkyBeaconState,
@@ -258,7 +317,7 @@ proc getValidatorChangeMessagesForBlock(
 proc getBeaconBlockValidatorChanges*(
     pool: var ValidatorChangePool, cfg: RuntimeConfig,
     state: electra.BeaconState | fulu.BeaconState | gloas.BeaconState |
-           heze.BeaconState):
+           heze.BeaconState | eip8321.BeaconState):
     BeaconBlockValidatorChanges =
   var res: BeaconBlockValidatorChanges
 
@@ -287,4 +346,28 @@ proc getBeaconBlockValidatorChanges*(
         pool.bls_to_execution_changes_gossip, cfg, state, indices,
         res.bls_to_execution_changes, MAX_BLS_TO_EXECUTION_CHANGES)
 
+  res
+
+proc getRandaoCommitmentRegistrationsForBlock*(
+    pool: var ValidatorChangePool, cfg: RuntimeConfig,
+    state: eip8321.BeaconState): seq[SignedRandaoCommitmentRegistration] =
+  var
+    res: seq[SignedRandaoCommitmentRegistration]
+    indices: HashSet[uint64]
+  # Prioritize those from API
+  getValidatorChangeMessagesForBlock(
+    pool.randao_commitment_registrations_api, cfg, state, indices,
+    res, MAX_RANDAO_COMMITMENT_REGISTRATIONS)
+  let numApi = res.len
+  getValidatorChangeMessagesForBlock(
+    pool.randao_commitment_registrations_gossip, cfg, state, indices,
+    res, MAX_RANDAO_COMMITMENT_REGISTRATIONS)
+
+  # Keep packed registrations, oldest first, so that they can be packed again
+  # if this block is orphaned; once included on the canonical chain, they fail
+  # re-validation and are dropped
+  for i in countdown(numApi - 1, 0):
+    pool.randao_commitment_registrations_api.addLast res[i]
+  for i in countdown(res.high, numApi):
+    pool.randao_commitment_registrations_gossip.addLast res[i]
   res

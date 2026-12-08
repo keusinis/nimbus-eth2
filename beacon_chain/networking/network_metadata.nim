@@ -346,10 +346,12 @@ elif IsMainnetSupported:
     for network in [sepoliaMetadata, hoodiMetadata]:
       doAssert network.cfg.GLOAS_FORK_EPOCH < FAR_FUTURE_EPOCH
       doAssert network.cfg.HEZE_FORK_EPOCH == FAR_FUTURE_EPOCH
+      doAssert network.cfg.EIP8321_FORK_EPOCH == FAR_FUTURE_EPOCH
 
     checkConfigConsistency(platabergetMetadata.cfg)
     doAssert platabergetMetadata.cfg.GLOAS_FORK_EPOCH < FAR_FUTURE_EPOCH
     doAssert platabergetMetadata.cfg.HEZE_FORK_EPOCH == FAR_FUTURE_EPOCH
+    doAssert platabergetMetadata.cfg.EIP8321_FORK_EPOCH == FAR_FUTURE_EPOCH
     doAssert platabergetMetadata.cfg.BLOB_SCHEDULE.len == 1
 
 proc getMetadataForNetwork*(networkName: string): Eth2NetworkMetadata =
