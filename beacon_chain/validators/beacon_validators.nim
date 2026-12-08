@@ -451,7 +451,8 @@ proc proposeBlockAux(
           let
             parentId = state[].latest_block_id
             parentExecutionRequests =
-              if parentId.slot.epoch() >= node.dag.cfg.GLOAS_FORK_EPOCH:
+              if parentId.slot > GENESIS_SLOT and
+                  parentId.slot.epoch() >= node.dag.cfg.GLOAS_FORK_EPOCH:
                 # When proposal should extend the head payload, the envelope must
                 # exist or otherwise we shouldn't proceed.
                 let envelope = node.dag.db.getExecutionPayloadEnvelope(
@@ -460,7 +461,7 @@ proc proposeBlockAux(
                     slot, head = shortLog(head), parentId = shortLog(parentId)
                   return head
                 envelope.message.execution_requests
-              # For parent in pre-Gloas, we should extend the payload with empty
+              # For a pre-Gloas or genesis parent, extend the payload with empty
               # execution requests.
               else:
                 default(gloas.ExecutionRequests)
