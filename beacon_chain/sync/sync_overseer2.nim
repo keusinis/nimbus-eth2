@@ -274,7 +274,7 @@ func getMissingColumnsLog(
           res.add(shortLog(forkyBlck.root) & ":" & $map)
           missingCount += float(len(map))
           totalCount += blocksColumnsCount
-      elif consensusFork == ConsensusFork.Gloas:
+      elif consensusFork in [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
         if len(forkyBlck.message.body.signed_execution_payload_bid.
                message.blob_kzg_commitments) > 0:
           let map =
@@ -414,7 +414,7 @@ func getMissingIndicesLog(
 
 func getMissingIndicesLog(
     overseer: SyncOverseerRef2,
-    blck: gloas.SignedBeaconBlock
+    blck: gloas.SignedBeaconBlock | eip8321.SignedBeaconBlock
 ): string =
   let map =
     if len(blck.message.body.signed_execution_payload_bid.
@@ -435,7 +435,7 @@ func getMissingIndicesLog(
       shortLog(default(ColumnMap))
     elif consensusFork == ConsensusFork.Fulu:
       overseer.getMissingIndicesLog(forkyBlck)
-    elif consensusFork == ConsensusFork.Gloas:
+    elif consensusFork in [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
       overseer.getMissingIndicesLog(forkyBlck)
     else:
       raiseAssert "Unsupported fork"
@@ -547,7 +547,7 @@ proc createQueues(
         default(ColumnMap)
       elif consensusFork == ConsensusFork.Fulu:
         overseer.fuluColumnQuarantine[].getMissingColumnsMap(bid.root)
-      elif consensusFork == ConsensusFork.Gloas:
+      elif consensusFork in [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
         overseer.gloasColumnQuarantine[].getMissingColumnsMap(bid.root)
       else:
         raiseAssert "Unsupported fork!"
@@ -598,7 +598,7 @@ proc createQueues(
                 MsgSource.sync, forkyBlck,
                 Opt.some(default(fulu.DataColumnSidecarsForImport)),
                 maybeFinalized = maybeFinalized)).mapErr(toSyncVerifierError)
-        elif consensusFork == ConsensusFork.Gloas:
+        elif consensusFork in [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
           if overseer.shouldGetColumns(forkyBlck.message.slot):
             # TODO (cheatfate): templates does not support `var` arguments.
             let res =
@@ -710,7 +710,7 @@ proc createQueues(
           (await overseer.blockProcessor.addBlock(
             MsgSource.sync, forkyBlck, cres,
             maybeFinalized = maybeFinalized)).mapErr(toSyncVerifierError)
-      elif consensusFork == ConsensusFork.Gloas:
+      elif consensusFork in [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
         let
           commitmentsLen =
             len(forkyBlck.message.body.signed_execution_payload_bid.
@@ -1160,7 +1160,7 @@ proc verifyBlock(
 
 proc verifyBlock(
     overseer: SyncOverseerRef2,
-    gloasBlock: gloas.SignedBeaconBlock,
+    gloasBlock: gloas.SignedBeaconBlock | eip8321.SignedBeaconBlock,
     maybeFinalized: bool
 ): Future[Result[void, SyncVerifierError]] {.async: (raises: [CancelledError]).} =
   # Gloas fork processes blocks without sidecars.
@@ -1222,8 +1222,7 @@ proc getStatusPeriod(
   if (localHead.slot >= peerHead.slot) and
      (localHead.slot < overseer.lastSeenHead.get.slot):
     # Peer's head slot is behind ours, but we still not in sync with network.
-    # So we need to refresh status information immediately.
-    return chronos.seconds(0)
+    return chronos.seconds(secondsPerSlot div 2)
 
   if peerHead.slot < overseer.lastSeenHead.get.slot:
     # Peer's head is behind network's peer head.
@@ -1428,7 +1427,7 @@ proc getMissingColumnsBlocksAndRequest(
               break
             if bres.columnBlocksCount() >= peerEntry.maxBlocksPerRequest:
               break
-      elif consensusFork == ConsensusFork.Gloas:
+      elif consensusFork in [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
         let
           blockRoot = forkyBlck.root
           request =
@@ -1796,7 +1795,7 @@ proc doRootSyncStep(
         withBlck(signedBlock[]):
           when consensusFork < ConsensusFork.Gloas:
             false
-          elif consensusFork == ConsensusFork.Gloas:
+          elif consensusFork in [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
             true
           else:
             raiseAssert "Unsupported fork!"
@@ -1819,7 +1818,7 @@ proc doRootSyncStep(
               overseer.missingSidecars.excl(forkyBlck.root)
               when consensusFork == ConsensusFork.Fulu:
                 overseer.fuluColumnQuarantine[].remove(forkyBlck.root)
-              elif consensusFork == ConsensusFork.Gloas:
+              elif consensusFork in [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
                 overseer.gloasColumnQuarantine[].remove(forkyBlck.root)
                 overseer.gloasEnvelopeQuarantine[].remove(forkyBlck.root)
             debug "Block verification NOT passed", reason = $res.error
@@ -1846,7 +1845,7 @@ proc doRootSyncStep(
               overseer.missingSidecars.excl(forkyBlck.root)
               when consensusFork == ConsensusFork.Fulu:
                 overseer.fuluColumnQuarantine[].remove(forkyBlck.root)
-              elif consensusFork == ConsensusFork.Gloas:
+              elif consensusFork in [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
                 overseer.gloasColumnQuarantine[].remove(forkyBlck.root)
                 overseer.gloasEnvelopeQuarantine[].remove(forkyBlck.root)
             debug "Block is unviable",
@@ -2024,7 +2023,7 @@ proc handleEnvelopeVerificationErrors(
     peer: Opt[Peer],
     entry: SyncDagEntryRef,
     reason: SyncVerifierError,
-    signedBlock: gloas.SignedBeaconBlock,
+    signedBlock: gloas.SignedBeaconBlock | eip8321.SignedBeaconBlock,
     signedEnvelope: gloas.SignedExecutionPayloadEnvelope,
     sidecars: Opt[gloas.DataColumnSidecars]
 ) =
@@ -2087,7 +2086,7 @@ proc doGloasEnvelopeVerification(
     overseer: SyncOverseerRef2,
     peer: Peer,
     entry: SyncDagEntryRef,
-    signedBlock: gloas.SignedBeaconBlock,
+    signedBlock: gloas.SignedBeaconBlock | eip8321.SignedBeaconBlock,
     signedEnvelope: gloas.SignedExecutionPayloadEnvelope
 ): Future[void] {.async: (raises: [CancelledError]).} =
   let
@@ -2267,7 +2266,7 @@ proc doRootSidecarsSyncStep(
           overseer.blockQuarantine[].remove(forkyBlck)
           entry.flags.excl(DagEntryFlag.MissingSidecars)
           overseer.missingSidecars.excl(forkyBlck.root)
-      elif consensusFork == ConsensusFork.Gloas:
+      elif consensusFork in [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
         let entry = overseer.sdag.getRootEntry(forkyBlck.root).valueOr:
           continue
         if DagEntryFlag.MissingEnvelope notin entry.flags:
@@ -2363,7 +2362,7 @@ proc doRootEnvelopeSyncStep(
     withBlck(record.signedBlock):
       when consensusFork < ConsensusFork.Gloas:
         discard
-      elif consensusFork == ConsensusFork.Gloas:
+      elif consensusFork in [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
         let bres = await overseer.verifyBlock(forkyBlck, maybeFinalized = false)
         if bres.isOk() or (bres.error == SyncVerifierError.Duplicate):
           debug "Envelope block verification response",
@@ -2482,7 +2481,7 @@ proc doRangeSyncStep(
       withConsensusFork(consensusFork):
         when consensusFork < ConsensusFork.Gloas:
           toResponse(blocks.asSeq())
-        elif consensusFork == ConsensusFork.Gloas:
+        elif consensusFork in [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
           let
             payloads =
               (await executionPayloadEnvelopesByRange(
@@ -2590,7 +2589,7 @@ proc peekBackfillRange(
 
   for i in startIndex .. endIndex:
     withConsensusFork(dag.cfg.consensusForkAtEpoch(bids[i].slot.epoch())):
-      when consensusFork in [ConsensusFork.Fulu, ConsensusFork.Gloas]:
+      when consensusFork in [ConsensusFork.Fulu, ConsensusFork.Gloas, ConsensusFork.Eip8321]:
         let signedBlock = dag.getForkedBlock(bids[i]).valueOr:
           continue
         res.add(SyncResponseItem.init(newClone signedBlock.asSigned(), nil))
@@ -2677,7 +2676,7 @@ proc checkPeerColumnSidecars(
                 else:
                   overseer.fuluColumnQuarantine[].getMissingColumnsMap(
                     forkyBlck.root)
-              elif consensusFork == ConsensusFork.Gloas:
+              elif consensusFork in [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
                 if len(forkyBlck.message.body.signed_execution_payload_bid.
                        message.blob_kzg_commitments) == 0:
                   ColumnMap()
@@ -3117,7 +3116,7 @@ proc doRangeSidecarsStep(
 
           peerEntry.setWorking()
 
-        elif consensusFork == ConsensusFork.Gloas:
+        elif consensusFork in [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
           let pdata =
             overseer.checkPeerColumnSidecars(
               peer, items, request, direction).valueOr:
@@ -3193,7 +3192,7 @@ proc doRangeSidecarsStep(
         withConsensusFork(fork):
           when consensusFork == ConsensusFork.Fulu:
             overseer.fuluColumnQuarantine[].remove(item.signedBlock[].root)
-          elif consensusFork == ConsensusFork.Gloas:
+          elif consensusFork in [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
             overseer.gloasColumnQuarantine[].remove(item.signedBlock[].root)
           else:
             raiseAssert("Unsupported fork!")
@@ -3627,7 +3626,7 @@ proc gossipMonitoringLoop(
                   else:
                     false
               (forkyBlck.toBlockId(), res, false)
-            elif consensusFork == ConsensusFork.Gloas:
+            elif consensusFork in [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
               let res =
                 if len(forkyBlck.message.body.signed_execution_payload_bid.
                   message.blob_kzg_commitments) == 0:
@@ -3975,7 +3974,7 @@ proc doLateBlockProcessing(
 
 proc doLateBlockProcessing(
     overseer: SyncOverseerRef2,
-    gloasBlock: gloas.SignedBeaconBlock,
+    gloasBlock: gloas.SignedBeaconBlock | eip8321.SignedBeaconBlock,
     src: BlocksSource
 ): Future[bool] {.async: (raises: [CancelledError]).} =
   let
@@ -4385,7 +4384,7 @@ proc debugRootSyncJsonDump*(overseer: SyncOverseerRef2): string =
         elif consensusFork == ConsensusFork.Fulu:
           $(overseer.fuluColumnQuarantine[].getMissingColumnsMap(
             entry.blockId.root))
-        elif consensusFork == ConsensusFork.Gloas:
+        elif consensusFork in [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
           $(overseer.gloasColumnQuarantine[].getMissingColumnsMap(
             entry.blockId.root))
         else:

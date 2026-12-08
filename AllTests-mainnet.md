@@ -76,6 +76,10 @@ AllTests-mainnet
 + sanity check deneb blocks [Preset: mainnet]                                                OK
 + sanity check deneb states [Preset: mainnet]                                                OK
 + sanity check deneb states, reusing buffers [Preset: mainnet]                               OK
+  sanity check eip8321 and cross-fork getState rollback [Preset: mainnet]                    Skip
+  sanity check eip8321 blocks [Preset: mainnet]                                              Skip
+  sanity check eip8321 states [Preset: mainnet]                                              Skip
+  sanity check eip8321 states, reusing buffers [Preset: mainnet]                             Skip
 + sanity check electra and cross-fork getState rollback [Preset: mainnet]                    OK
 + sanity check electra blocks [Preset: mainnet]                                              OK
 + sanity check electra states [Preset: mainnet]                                              OK
@@ -603,6 +607,13 @@ AllTests-mainnet
 + Obtaining the graffiti of an unconfigured validator returns the suggested default [Beacon  OK
 + Setting the graffiti on a missing validator creates a record for it [Beacon Node] [Preset: OK
 ```
+## Hash chain secret
+```diff
++ Commitment and reveals from checkpoints                                                    OK
++ Encrypted round trip and wrong password                                                    OK
++ Get or create never replaces an unreadable secret                                          OK
++ Get or create persists a new secret and then reuses it                                     OK
+```
 ## Honest validator
 ```diff
 + General pubsub topics                                                                      OK
@@ -734,6 +745,17 @@ AllTests-mainnet
 + deneb -> Gloas                                                                             OK
 + deneb -> Gloas (with header)                                                               OK
 + deneb -> None                                                                              OK
++ eip8321 -> Altair                                                                          OK
++ eip8321 -> Altair (with header)                                                            OK
++ eip8321 -> Capella                                                                         OK
++ eip8321 -> Capella (with header)                                                           OK
++ eip8321 -> Deneb                                                                           OK
++ eip8321 -> Deneb (with header)                                                             OK
++ eip8321 -> Electra                                                                         OK
++ eip8321 -> Electra (with header)                                                           OK
++ eip8321 -> Gloas                                                                           OK
++ eip8321 -> Gloas (with header)                                                             OK
++ eip8321 -> None                                                                            OK
 + electra -> Altair                                                                          OK
 + electra -> Altair (with header)                                                            OK
 + electra -> Capella                                                                         OK
@@ -853,6 +875,7 @@ AllTests-mainnet
 ```
 ## Nimbus remote signer/signing test (verifying-web3signer)
 ```diff
++ Signing BeaconBlock (getBlockSignature(eip8321))                                           OK
 + Signing BeaconBlock (getBlockSignature(fulu))                                              OK
 + Signing BeaconBlock (getBlockSignature(gloas))                                             OK
 + Signing BeaconBlock (getBlockSignature(heze))                                              OK
@@ -1264,6 +1287,7 @@ AllTests-mainnet
 + addValidatorChangeMessage/getBlsToExecutionChange                                          OK
 + addValidatorChangeMessage/getProposerSlashingMessage                                       OK
 + addValidatorChangeMessage/getVoluntaryExitMessage                                          OK
++ needsRandaoCommitmentRegistration                                                          OK
 + pre-pre-fork voluntary exit                                                                OK
 ```
 ## Validator pool
@@ -1292,6 +1316,10 @@ AllTests-mainnet
 + orphaned epoch block [Preset: mainnet]                                                     OK
 + prune heads on finalization [Preset: mainnet]                                              OK
 + shutdown during finalization [Preset: mainnet]                                             OK
+```
+## computeRandaoMix (EIP-8321)
+```diff
++ Hash chain reveal matches process_randao                                                   OK
 ```
 ## createValidatorFiles()
 ```diff

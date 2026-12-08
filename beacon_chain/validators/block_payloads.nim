@@ -41,10 +41,13 @@ import
   ../spec/[forks, state_transition, state_transition_block],
   ../spec/mev/rest_mev_calls,
   ../beacon_chain_db,
-  ../beacon_node
+  ../beacon_node,
+  ./hash_chain
 
 from eth/async_utils import awaitWithTimeout
+from std/os import `/`, PathComponent, dirExists, extractFilename, walkDir
 from std/sequtils import mapIt
+from std/tables import `[]=`, contains, getOrDefault, len
 from std/times import Time, getTime
 from stew/byteutils import fromBytes
 from ../spec/beaconstate import
@@ -315,12 +318,19 @@ proc makeEngineBlock*(
     verification_flags: UpdateFlags,
     builderBid: Opt[gloas.SignedExecutionPayloadBid] = Opt.none(
       gloas.SignedExecutionPayloadBid),
+    hash_chain_reveal: Eth2Digest = default(Eth2Digest),
 ): EngineBlockResult[consensusFork.BeaconBlock, consensusFork.BlobsBundle] =
   let
     attestations = node.attestationPool[].getAttestationsForBlock(state, cache)
     exits = node.validatorChangePool[].getBeaconBlockValidatorChanges(
       node.dag.cfg, state.data
     )
+    randao_commitment_registrations =
+      when consensusFork == ConsensusFork.Eip8321:
+        node.validatorChangePool[].getRandaoCommitmentRegistrationsForBlock(
+          node.dag.cfg, state.data)
+      else:
+        default(seq[SignedRandaoCommitmentRegistration])
     sync_aggregate = node.syncCommitteeMsgPool[].produceSyncAggregate(head.bid, slot)
     signed_execution_payload_bid =
       when consensusFork >= ConsensusFork.Heze:
@@ -361,6 +371,8 @@ proc makeEngineBlock*(
       signed_execution_payload_bid,
       payload_attestations,
       parent_execution_requests,
+      randao_commitment_registrations,
+      hash_chain_reveal,
     ).valueOr:
       # This is almost certainly a bug, but it's complex enough that there's a
       # small risk it might happen even when most proposals succeed - thus we
@@ -691,12 +703,19 @@ proc makeBuilderBlock*(
     head: BlockRef,
     slot: Slot,
     builderBid: ForkyBuilderBid,
+    hash_chain_reveal: Eth2Digest = default(Eth2Digest),
 ): BuilderBlockResult[consensusFork.BlindedBeaconBlock] =
   let
     attestations = node.attestationPool[].getAttestationsForBlock(state, cache)
     exits = node.validatorChangePool[].getBeaconBlockValidatorChanges(
       node.dag.cfg, state.data
     )
+    randao_commitment_registrations =
+      when consensusFork == ConsensusFork.Eip8321:
+        node.validatorChangePool[].getRandaoCommitmentRegistrationsForBlock(
+          node.dag.cfg, state.data)
+      else:
+        default(seq[SignedRandaoCommitmentRegistration])
     sync_aggregate = node.syncCommitteeMsgPool[].produceSyncAggregate(head.bid, slot)
 
   const
@@ -724,6 +743,8 @@ proc makeBuilderBlock*(
       builderBid.execution_requests,
       signed_execution_payload_bid,
       payload_attestations,
+      randao_commitment_registrations = randao_commitment_registrations,
+      hash_chain_reveal = hash_chain_reveal,
     ).valueOr:
       # This is almost certainly a bug, but it's complex enough that there's a
       # small risk it might happen even when most proposals succeed - thus we
@@ -834,6 +855,7 @@ proc makeMaybeBlindedBeaconBlockForHeadAndSlot*(
     head: BlockRef,
     slot: Slot,
     builderBoostFactor: uint64,
+    hash_chain_reveal: Eth2Digest = default(Eth2Digest),
 ): Future[
     Result[
       tuple[
@@ -878,6 +900,7 @@ proc makeMaybeBlindedBeaconBlockForHeadAndSlot*(
       head,
       slot,
       bids.builderBid.value(),
+      hash_chain_reveal,
     ).valueOr:
       return err("Failed to create builder block")
 
@@ -907,6 +930,7 @@ proc makeMaybeBlindedBeaconBlockForHeadAndSlot*(
     bids.engineBid[].execution_requests,
     default(consensusFork.ExecutionRequests),
     {},
+    hash_chain_reveal = hash_chain_reveal,
   )
 
   ok(
@@ -1006,6 +1030,42 @@ proc selectBestBidFromRequests*(
 
   node.selectBestBid(engineBlockValue, candidates)
 
+proc loadHashChainSecrets*(node: BeaconNode) =
+  let hashChainsDir = node.config.hashChainsDir()
+  if not dirExists(hashChainsDir):
+    return
+  try:
+    for kind, path in walkDir(hashChainsDir):
+      if kind != pcFile:
+        continue
+      let pubkey = ValidatorPubKey.fromHex(path.extractFilename()).valueOr:
+        continue
+      let secret = loadHashChainSecret(
+          hashChainsDir, node.config.secretsDir(), pubkey).valueOr:
+        warn "Unable to load hash chain secret", pubkey, reason = error
+        continue
+      if secret.isSome:
+        node.hashChains[pubkey] = HashChain.init(secret.get)
+  except OSError as exc:
+    warn "Unable to list hash chain secrets", hashChainsDir, reason = exc.msg
+  info "Loaded hash chain secrets", count = node.hashChains.len
+
+proc getHashChainReveal*(
+    node: BeaconNode, pubkey: ValidatorPubKey,
+    commitment: Eth2Digest): Opt[Eth2Digest] =
+  if pubkey notin node.hashChains:
+    let secret = loadHashChainSecret(
+        node.config.hashChainsDir(), node.config.secretsDir(), pubkey).valueOr:
+      warn "Unable to load hash chain secret", pubkey, reason = error
+      return Opt.none(Eth2Digest)
+    if secret.isNone:
+      return Opt.none(Eth2Digest)
+    node.hashChains[pubkey] = HashChain.init(secret.get)
+  try:
+    node.hashChains[pubkey].getHashChainReveal(commitment)
+  except KeyError:
+    raiseAssert "just checked"
+
 proc makeBlockAndMaybeEnvelopeForHeadAndSlot*(
     node: BeaconNode,
     consensusFork: static ConsensusFork,
@@ -1015,6 +1075,7 @@ proc makeBlockAndMaybeEnvelopeForHeadAndSlot*(
     head: BlockRef,
     slot: Slot,
     builderConfig: gloas_mev.BuilderConfig,
+    hash_chain_reveal: Eth2Digest = default(Eth2Digest),
 ): Future[
     Result[
       tuple[
@@ -1081,6 +1142,17 @@ proc makeBlockAndMaybeEnvelopeForHeadAndSlot*(
     parentBlockRoot =
       state[].forky(consensusFork).data.get_block_root_at_slot(slot - 1)
 
+  var
+    randao_reveal = randao_reveal
+    hash_chain_reveal = hash_chain_reveal
+  when consensusFork == ConsensusFork.Eip8321:
+    let commitment =
+      state[].forky(consensusFork).data.randao_commitments.item(validator_index)
+    if not commitment.isZero and hash_chain_reveal.isZero:
+      hash_chain_reveal = node.getHashChainReveal(proposerKey, commitment).valueOr:
+        return err("No hash chain reveal available for RANDAO commitment")
+      randao_reveal = ValidatorSig.infinity()
+
   let builderFuts = builderConfig.builders.mapIt:
     node.getBuilderExecutionPayloadBid(
       consensusFork, state, string.fromBytes(it.url.asSeq()), it.auth, slot,
@@ -1129,6 +1201,7 @@ proc makeBlockAndMaybeEnvelopeForHeadAndSlot*(
       parentExecutionRequests,
       verificationFlags,
       selectedBuilderBid,
+      hash_chain_reveal,
     ).valueOr:
       return err(error)
 

@@ -37,5 +37,21 @@ fi
 
 pushd "${SUBREPO_DIR}"
 ./download_test_vectors.sh
+# EIP-8321 vectors are on a consensus-specs fork; only `eip8321` is taken from it
+SPEC_VERSION="v1.7.0-beta.5"
+EIP8321_VERSION="v1.7.0-eip8321.2"
+mkdir -p "eip8321-tarballs/${EIP8321_VERSION}"
+for flavour in minimal mainnet; do
+	f="eip8321-tarballs/${EIP8321_VERSION}/${flavour}.tar.gz"
+	if [[ ! -e "$f" ]]; then
+		curl --location --fail --show-error --retry 3 --retry-all-errors --output "$f.part" \
+			"https://github.com/lukassta/consensus-specs/releases/download/${EIP8321_VERSION}/${flavour}.tar.gz"
+		mv "$f.part" "$f"
+	fi
+	if [[ ! -d "tests-${SPEC_VERSION}/${flavour}/eip8321" ]]; then
+		tar -C "tests-${SPEC_VERSION}" --strip-components 1 -xzf "$f" \
+			"tests/${flavour}/eip8321"
+	fi
+done
 ./download_slashing_interchange_tests.sh
 popd

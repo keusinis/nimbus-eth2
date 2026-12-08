@@ -161,6 +161,8 @@ proc addValidators*(node: BeaconNode) {.async: (raises: [CancelledError]).} =
     futs.add node.addValidatorsFromWeb3Signer(it, epoch)
   await allFutures(futs)
 
+  node.loadHashChainSecrets()
+
 proc pollForDynamicValidators*(node: BeaconNode,
                                web3signerUrl: Web3SignerUrl,
                                intervalInSeconds: int)
@@ -421,10 +423,25 @@ proc proposeBlockAux(
     state = node.dag.getProposalState(head, slot, cache[]).valueOr:
       beacon_block_production_errors.inc()
       return head
+    randao_reveal = randao_reveal
+    hash_chain_reveal = default(Eth2Digest)
 
   let
     graffiti = node.getGraffitiBytes(validator)
     validator_index = validator.index.expect("index set for proposer")
+
+  when fork == ConsensusFork.Eip8321:
+    let commitment =
+      state[].forky(fork).data.randao_commitments.item(validator_index)
+    if not commitment.isZero:
+      hash_chain_reveal = node.getHashChainReveal(
+          validator.pubkey, commitment).valueOr:
+        warn "No hash chain reveal available for RANDAO commitment",
+          validator = shortLog(validator), slot, commitment
+        return head
+      randao_reveal = ValidatorSig.infinity()
+
+  let
 
     parentExecutionRequests = block:
       when fork >= ConsensusFork.Gloas:
@@ -491,7 +508,7 @@ proc proposeBlockAux(
           fork, head, state, validator_index, validator.pubkey,
           shouldExtendPayload,
         )
-      elif fork == ConsensusFork.Gloas:
+      elif fork in [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
         # Fetch only engine payload for now
         await node.getExecutionPayload(
           fork, head, state, validator_index, validator.pubkey,
@@ -535,6 +552,7 @@ proc proposeBlockAux(
             head,
             slot,
             bids.builderBid.value(),
+            hash_chain_reveal = hash_chain_reveal,
           )
 
           if builderBlockRes.isOk:
@@ -673,6 +691,7 @@ proc proposeBlockAux(
         selectedBuilderBid
       else:
         Opt.none(gloas.SignedExecutionPayloadBid),
+      hash_chain_reveal = hash_chain_reveal,
     ).valueOr:
       beacon_block_production_errors.inc()
       return head
@@ -692,7 +711,7 @@ proc proposeBlockAux(
   when fork == ConsensusFork.Heze:
     debugHezeComment "stub: heze sidecar assembly"
     let sidecarsOpt = Opt.none(gloas.DataColumnSidecars)
-  elif fork == ConsensusFork.Gloas:
+  elif fork in [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
     let sidecarsOpt = Opt.some(signedBlock.assemble_data_column_sidecars(
       engineBid[].eps.blobsBundle.blobs.mapIt(kzg.KzgBlob(bytes: it)),
       engineBid[].eps.blobsBundle.proofs.mapIt(kzg.KzgProof(it)),
@@ -1602,6 +1621,41 @@ proc registerValidators*(node: BeaconNode, epoch: Epoch) {.async: (raises: [Canc
 
   for payloadBuilderAddress, keys in builderKeys:
     await node.registerValidatorsPerBuilder(payloadBuilderAddress, epoch, keys)
+
+proc registerRandaoCommitments*(
+    node: BeaconNode) {.async: (raises: [CancelledError]).} =
+  ## EIP-8321: register a hash chain RANDAO commitment for each local validator
+  ## that has none registered, pending or in the pool
+  var candidates: seq[(AttachedValidator, ValidatorIndex)]
+  withState(node.dag.headState):
+    when consensusFork == ConsensusFork.Eip8321:
+      for validator in node.attachedValidators[]:
+        # Remote signers have no signing request for registrations
+        if validator.kind != ValidatorKind.Local:
+          continue
+        let index = validator.index.valueOr:
+          continue
+        if node.validatorChangePool[].needsRandaoCommitmentRegistration(
+            forkyState.data, index.uint64):
+          candidates.add (validator, index)
+
+  for (validator, index) in candidates:
+    let (secret, commitment) = getOrCreateHashChainSecret(
+        node.network.rng[], node.config.hashChainsDir(),
+        node.config.secretsDir(), validator.pubkey).valueOr:
+      warn "Unable to prepare RANDAO commitment registration",
+        validator = shortLog(validator), reason = error
+      continue
+    node.hashChains[validator.pubkey] = HashChain.init(secret)
+    let message = RandaoCommitmentRegistration(
+      validator_index: index.uint64, commitment: commitment)
+    # Routing yields, so hash chains for many validators don't stall the node
+    discard await node.router.routeRandaoCommitmentRegistration(
+      SignedRandaoCommitmentRegistration(
+        message: message,
+        signature: get_randao_commitment_registration_signature(
+          node.dag.cfg.GENESIS_FORK_VERSION, node.dag.genesis_validators_root,
+          message, validator.data.privateKey).toValidatorSig()))
 
 proc updateValidators(
     node: BeaconNode, validators: openArray[Validator]) =

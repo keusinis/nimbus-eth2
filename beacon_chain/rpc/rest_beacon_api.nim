@@ -1118,22 +1118,25 @@ proc installBeaconApiHandlers*(router: var RestRouter, node: BeaconNode) =
             debugHezeComment("data columns")
             await node.router.routeSignedBeaconBlock(
               forkyBlck, checkValidator = true)
-          elif consensusFork == ConsensusFork.Gloas:
+          elif consensusFork in [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
             let routed = await node.router.routeSignedBeaconBlock(
               forkyBlck, checkValidator = true)
             # If a builder-API bid won, hand the signed block back to the builder
             # https://github.com/ethereum/beacon-APIs/blob/a3f065439204a19f6661a0ecfe18ac74e5f15bc0/apis/beacon/blocks/blocks.v2.yaml#L46-L55
             let builderUrl = request.headers.getString("eth-builder-url")
-            if builderUrl.len > 0:
-              let builderClient = getBuilderClientForUrl(builderUrl)
-              if builderClient.isErr:
-                warn "Unable to reach winning builder; not forwarding block",
-                      builderUrl, reason = builderClient.error
-              else:
-                (await submitBlockToBuilder(
-                  builderClient.get, forkyBlck)).isOkOr:
-                  warn "Failed to forward block to winning builder",
-                       builderUrl, reason = error
+            when consensusFork == ConsensusFork.Eip8321:
+              discard builderUrl
+            else:
+              if builderUrl.len > 0:
+                let builderClient = getBuilderClientForUrl(builderUrl)
+                if builderClient.isErr:
+                  warn "Unable to reach winning builder; not forwarding block",
+                        builderUrl, reason = builderClient.error
+                else:
+                  (await submitBlockToBuilder(
+                    builderClient.get, forkyBlck)).isOkOr:
+                    warn "Failed to forward block to winning builder",
+                         builderUrl, reason = error
             routed
           elif consensusFork == ConsensusFork.Fulu:
             if blobs.len !=
@@ -1601,6 +1604,48 @@ proc installBeaconApiHandlers*(router: var RestRouter, node: BeaconNode) =
                                          $res.error)
     RestApiResponse.jsonMsgResponse(BlsToExecutionChangeValidationSuccess)
 
+  # https://github.com/lukassta/consensus-specs/blob/v1.7.0-eip8321.2/specs/_features/eip8321/p2p-interface.md#randao_commitment_registration
+  router.api2(MethodGet, "/eth/v1/beacon/pool/randao_commitment_registrations") do (
+    ) -> RestApiResponse:
+    RestApiResponse.jsonResponse(
+      toSeq(node.validatorChangePool.randao_commitment_registrations_gossip) &
+      toSeq(node.validatorChangePool.randao_commitment_registrations_api))
+
+  # https://github.com/lukassta/consensus-specs/blob/v1.7.0-eip8321.2/specs/_features/eip8321/p2p-interface.md#randao_commitment_registration
+  router.api2(MethodPost, "/eth/v1/beacon/pool/randao_commitment_registrations") do (
+    contentBody: Option[ContentBody]) -> RestApiResponse:
+    if node.currentSlot().epoch() < node.dag.cfg.EIP8321_FORK_EPOCH:
+      return RestApiResponse.jsonError(Http400,
+                                       InvalidRandaoCommitmentRegistrationObjectError,
+                                       "Attempt to add to RANDAO commitment registration pool pre-Eip8321")
+    let
+      registrations =
+        block:
+          if contentBody.isNone():
+            return RestApiResponse.jsonError(Http400, EmptyRequestBodyError)
+          let dres =
+            decodeBody(seq[SignedRandaoCommitmentRegistration], contentBody.get())
+          if dres.isErr():
+            return RestApiResponse.jsonError(
+              Http400, InvalidRandaoCommitmentRegistrationObjectError, $dres.error)
+          dres.get()
+      pending = mapIt(registrations,
+                      node.router.routeRandaoCommitmentRegistration(it))
+
+    await allFutures(pending)
+
+    for future in pending:
+      if future.failed() or future.cancelled():
+        return RestApiResponse.jsonError(Http400,
+                                         RandaoCommitmentRegistrationValidationError,
+                                         $future.error().msg)
+      let res = future.value()
+      if res.isErr():
+        return RestApiResponse.jsonError(Http400,
+                                         RandaoCommitmentRegistrationValidationError,
+                                         $res.error)
+    RestApiResponse.jsonMsgResponse(RandaoCommitmentRegistrationValidationSuccess)
+
   # https://ethereum.github.io/beacon-APIs/#/Beacon/submitPoolSyncCommitteeSignatures
   router.api(MethodPost, "/eth/v1/beacon/pool/sync_committees") do (
     contentBody: Option[ContentBody]) -> RestApiResponse:
@@ -1745,7 +1790,7 @@ proc installBeaconApiHandlers*(router: var RestRouter, node: BeaconNode) =
       return RestApiResponse.jsonError(Http400, EmptyRequestBodyError)
 
     debugHezeComment "Heze has different ExecutionPayloadBid"
-    if consensusVersion.get() != ConsensusFork.Gloas:
+    if consensusVersion.get() notin [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
       return RestApiResponse.jsonError(Http400,
                                        SlotFromTheIncorrectForkError)
 
@@ -1807,7 +1852,7 @@ proc installBeaconApiHandlers*(router: var RestRouter, node: BeaconNode) =
       when consensusFork == ConsensusFork.Heze:
         debugHezeComment("")
         return RestApiResponse.jsonError(Http400, SlotFromTheIncorrectForkError)
-      elif consensusFork == ConsensusFork.Gloas:
+      elif consensusFork in [ConsensusFork.Gloas, ConsensusFork.Eip8321]:
         let
           blckId = BlockId(
             root: signedEnvelope.message.beacon_block_root,

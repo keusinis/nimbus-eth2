@@ -347,6 +347,8 @@ func getVanityLogs(stdoutKind: StdoutLogKind): VanityLogs =
 func getVanityMascot(consensusFork: ConsensusFork): string =
   debugHezeComment "don't know vanity mascot yet"
   case consensusFork
+  of ConsensusFork.Eip8321:
+    "?"
   of ConsensusFork.Heze:
     "?"
   of ConsensusFork.Gloas:
@@ -1262,6 +1264,13 @@ proc addHezeMessageHandlers(
     getInclusionListTopic(forkDigest),
     getInclusionListTopicParams(node.dag.timeParams))
 
+proc addEip8321MessageHandlers(
+    node: BeaconNode, forkDigest: ForkDigest, slot: Slot) =
+  node.addGloasMessageHandlers(forkDigest, slot)
+  node.network.subscribe(
+    getRandaoCommitmentRegistrationTopic(forkDigest),
+    getRandaoCommitmentRegistrationTopicParams(node.dag.timeParams))
+
 proc removeAltairMessageHandlers(node: BeaconNode, forkDigest: ForkDigest) =
   node.removePhase0MessageHandlers(forkDigest)
 
@@ -1298,6 +1307,10 @@ proc removeGloasMessageHandlers(node: BeaconNode, forkDigest: ForkDigest) =
 proc removeHezeMessageHandlers(node: BeaconNode, forkDigest: ForkDigest) =
   node.removeGloasMessageHandlers(forkDigest)
   node.network.unsubscribe(getInclusionListTopic(forkDigest))
+
+proc removeEip8321MessageHandlers(node: BeaconNode, forkDigest: ForkDigest) =
+  node.removeGloasMessageHandlers(forkDigest)
+  node.network.unsubscribe(getRandaoCommitmentRegistrationTopic(forkDigest))
 
 proc updateSyncCommitteeTopics(node: BeaconNode, slot: Slot) =
   template lastSyncUpdate: untyped =
@@ -1470,6 +1483,7 @@ proc updateGossipStatus(node: BeaconNode, slot: Slot) {.async.} =
     removeCapellaMessageHandlers,  # electra (capella handlers, different forkDigest)
     removeFuluMessageHandlers,
     removeGloasMessageHandlers,
+    removeEip8321MessageHandlers,
     removeHezeMessageHandlers
   ]
 
@@ -1487,6 +1501,7 @@ proc updateGossipStatus(node: BeaconNode, slot: Slot) {.async.} =
     addCapellaMessageHandlers,  # electra (capella handlers, different forkDigest)
     addFuluMessageHandlers,
     addGloasMessageHandlers,
+    addEip8321MessageHandlers,
     addHezeMessageHandlers
   ]
 
@@ -1858,6 +1873,9 @@ proc onSlotStart(node: BeaconNode, wallTime: BeaconTime,
       wallSlot.epoch mod EPOCHS_PER_VALIDATOR_REGISTRATION_SUBMISSION == 0:
     asyncSpawn node.registerValidators(wallSlot.epoch)
 
+  if wallSlot.is_epoch and wallSlot.epoch >= node.dag.cfg.EIP8321_FORK_EPOCH:
+    asyncSpawn node.registerRandaoCommitments()
+
   return false
 
 proc runSlotLoop(node: BeaconNode, startTime: BeaconTime) {.async.} =
@@ -2073,6 +2091,19 @@ proc installMessageValidators(node: BeaconNode) =
                 return toValidationResult(
                   await node.processor.processSignedInclusionList(
                     MsgSource.gossip, signedInclusionList)))
+
+          # randao_commitment_registration
+          # https://github.com/lukassta/consensus-specs/blob/v1.7.0-eip8321.2/specs/_features/eip8321/p2p-interface.md#randao_commitment_registration
+          when consensusFork == ConsensusFork.Eip8321:
+            node.network.addAsyncValidator(
+              getRandaoCommitmentRegistrationTopic(digest), proc (
+                msg: SignedRandaoCommitmentRegistration,
+                src: PeerId
+              ): Future[ValidationResult] {.
+                   async: (raises: [CancelledError]).} =
+                return toValidationResult(
+                  await node.processor.processRandaoCommitmentRegistration(
+                    MsgSource.gossip, msg)))
 
           # beacon_attestation_{subnet_id}
           # https://github.com/ethereum/consensus-specs/blob/v1.7.0-beta.0/specs/electra/p2p-interface.md#modified-beacon_attestation_subnet_id

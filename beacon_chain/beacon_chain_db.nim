@@ -555,6 +555,10 @@ proc new*(T: type BeaconChainDB,
         kvStore db.openKvStore("gloas_blocks").expectDb()
       else:
         nil,
+      if cfg.EIP8321_FORK_EPOCH != FAR_FUTURE_EPOCH:
+        kvStore db.openKvStore("f6f76e57b8f74630a2f0edf94e8d8e72").expectDb()
+      else:
+        nil,
       if cfg.HEZE_FORK_EPOCH != FAR_FUTURE_EPOCH:
         kvStore db.openKvStore("heze_blocks").expectDb()
       else:
@@ -573,6 +577,10 @@ proc new*(T: type BeaconChainDB,
       kvStore db.openKvStore("fulu_state_no_validator_pubkeys").expectDb(),
       if cfg.GLOAS_FORK_EPOCH != FAR_FUTURE_EPOCH:
         kvStore db.openKvStore("gloas_state_no_validator_pubkeys").expectDb()
+      else:
+        nil,
+      if cfg.EIP8321_FORK_EPOCH != FAR_FUTURE_EPOCH:
+        kvStore db.openKvStore("ac26750cc4d94c6bbe2f94cb8a42883f").expectDb()
       else:
         nil,
       if cfg.HEZE_FORK_EPOCH != FAR_FUTURE_EPOCH:
@@ -631,6 +639,7 @@ proc new*(T: type BeaconChainDB,
     nil, # Electra
     kvStore db.openKvStore("fulu_columns").expectDb(),
     gloasColumns, # Gloas
+    gloasColumns, # Eip8321
     gloasColumns  # Heze
   ]
 
@@ -964,7 +973,8 @@ proc delDataColumnSidecars*(
   let tableName =
     case consensusFork
     of ConsensusFork.Fulu: "fulu_columns"
-    of ConsensusFork.Gloas, ConsensusFork.Heze: "gloas_columns"
+    of ConsensusFork.Gloas, ConsensusFork.Eip8321, ConsensusFork.Heze:
+      "gloas_columns"
     else: return 0
 
   var bounds: (array[40, byte], array[40, byte])
@@ -1025,7 +1035,9 @@ proc updateImmutableValidators*(
       inc db.firstPostCapellaValidatorIndex
 
 template BeaconStateNoImmutableValidators(kind: static ConsensusFork): auto =
-  when kind == ConsensusFork.Heze:
+  when kind == ConsensusFork.Eip8321:
+    typedesc[Eip8321BeaconStateNoImmutableValidators]
+  elif kind == ConsensusFork.Heze:
     typedesc[HezeBeaconStateNoImmutableValidators]
   elif kind == ConsensusFork.Gloas:
     typedesc[GloasBeaconStateNoImmutableValidators]

@@ -23,30 +23,25 @@ proc runTest(
   let testDir = forkDir / unitTestName
 
   test "EF - " & forkName & " - Fork - " & unitTestName & preset():
-    let shouldSkip =
-      when BeaconStatePost.kind == ConsensusFork.Heze:
-        unitTestName == "fork_base_state"
+    let
+      preState = newClone(
+        parseTest(testDir/"pre.ssz_snappy", SSZ, BeaconStateAnte))
+      postState = newClone(
+        parseTest(testDir/"post.ssz_snappy", SSZ, BeaconStatePost))
+
+    var
+      cfg = defaultRuntimeConfig
+      cache: StateCache
+    when BeaconStateAnte is phase0.BeaconState:
+      cfg.ALTAIR_FORK_EPOCH = preState[].slot.epoch
+
+    let upgradedState =
+      when BeaconStatePost is heze.BeaconState:
+        newClone(upgrade_to_heze(cfg, preState[], cache))
       else:
-        false
-
-    if shouldSkip:
-      skip()
-    else:
-      let
-        preState = newClone(
-          parseTest(testDir/"pre.ssz_snappy", SSZ, BeaconStateAnte))
-        postState = newClone(
-          parseTest(testDir/"post.ssz_snappy", SSZ, BeaconStatePost))
-
-      var
-        cfg = defaultRuntimeConfig
-        cache: StateCache
-      when BeaconStateAnte is phase0.BeaconState:
-        cfg.ALTAIR_FORK_EPOCH = preState[].slot.epoch
-
-      let upgradedState = newClone(upgrade_to_next(cfg, preState[], cache))
-      check: upgradedState[].hash_tree_root() == postState[].hash_tree_root()
-      reportDiff(upgradedState, postState)
+        newClone(upgrade_to_next(cfg, preState[], cache))
+    check: upgradedState[].hash_tree_root() == postState[].hash_tree_root()
+    reportDiff(upgradedState, postState)
 
 from ../../beacon_chain/spec/datatypes/altair import BeaconState
 
@@ -118,4 +113,13 @@ suite "EF - Heze - Fork " & preset():
     SszTestsDir/const_preset/"heze"/"fork"/"fork"/"pyspec_tests"
   for kind, path in walkDir(OpForkDir, relative = true, checkDir = true):
     runTest(gloas.BeaconState, heze.BeaconState, "Heze", OpForkDir,
+            suiteName, path)
+
+from ../../beacon_chain/spec/datatypes/eip8321 import BeaconState
+
+suite "EF - Eip8321 - Fork " & preset():
+  const OpForkDir =
+    SszTestsDir/const_preset/"eip8321"/"fork"/"fork"/"pyspec_tests"
+  for kind, path in walkDir(OpForkDir, relative = true, checkDir = true):
+    runTest(gloas.BeaconState, eip8321.BeaconState, "Eip8321", OpForkDir,
             suiteName, path)

@@ -35,6 +35,7 @@ suite "Light client" & preset():
       res.FULU_FORK_EPOCH = 2.SyncCommitteePeriod.start_epoch + 1
       res.GLOAS_FORK_EPOCH = 3.SyncCommitteePeriod.start_epoch + 0
       res.HEZE_FORK_EPOCH = 3.SyncCommitteePeriod.start_epoch + 1
+      res.EIP8321_FORK_EPOCH = 4.SyncCommitteePeriod.start_epoch + 0
       res
     altairStartSlot = cfg.ALTAIR_FORK_EPOCH.start_slot
 

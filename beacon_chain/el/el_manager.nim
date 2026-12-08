@@ -812,7 +812,9 @@ proc firstOrCancel[T; U: Future[T]](
   Opt.none(T)
 
 proc getBlobsV2*(
-    m: ELManager, blck: fulu.SignedBeaconBlock | gloas.SignedBeaconBlock
+    m: ELManager,
+    blck: fulu.SignedBeaconBlock | gloas.SignedBeaconBlock |
+      eip8321.SignedBeaconBlock
 ): Future[Opt[seq[BlobAndProofV2]]] {.async: (raises: [CancelledError], raw: true).} =
   mixin getBlobsV2
 
@@ -852,7 +854,7 @@ proc getBlobsV2*(
 
 proc getBlobsV4*(
     m: ELManager,
-    blck: gloas.SignedBeaconBlock,
+    blck: gloas.SignedBeaconBlock | eip8321.SignedBeaconBlock,
     columns: ColumnMap
 ): Future[Opt[seq[Opt[BlobCellsAndProofsV1]]]] {.
     async: (raises: [CancelledError], raw: true)
