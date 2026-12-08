@@ -1453,6 +1453,15 @@ proc getMissingColumnsBlocksAndRequest(
         raiseAssert "Unsupported fork"
   bres
 
+proc isEnvelopeStored(overseer: SyncOverseerRef2, root: Eth2Digest): bool =
+  ## Envelopes imported from gossip or our own proposals leave the sync flag set.
+  if not overseer.consensusManager.dag.db.containsExecutionPayloadEnvelope(root):
+    return false
+  let entry = overseer.sdag.getRootEntry(root)
+  if entry.isSome():
+    entry.get().flags.excl(DagEntryFlag.MissingEnvelope)
+  true
+
 proc getMissingEnvelopeBlocksAndRequest(
     overseer: SyncOverseerRef2,
     peer: Peer,
@@ -1462,11 +1471,15 @@ proc getMissingEnvelopeBlocksAndRequest(
   var
     bres: BlocksAndEnvelopeRequest
     duplicates: HashSet[Eth2Digest]
+    stored: seq[Eth2Digest]
 
   # Peer's missing sidecars
   for bid in bids:
     if len(bres.blocks) >= peerEntry.maxEnvelopesPerRequest:
       break
+
+    if overseer.isEnvelopeStored(bid.root):
+      continue
 
     let
       signedBlock = overseer.getForkedBlock(bid).valueOr:
@@ -1489,6 +1502,10 @@ proc getMissingEnvelopeBlocksAndRequest(
     if len(bres.blocks) >= peerEntry.maxEnvelopesPerRequest:
       break
 
+    if overseer.isEnvelopeStored(root):
+      stored.add(root)
+      continue
+
     let
       signedBlock = overseer.getForkedBlock(root).valueOr:
         debug "Block without envelopes disappeared",
@@ -1503,6 +1520,9 @@ proc getMissingEnvelopeBlocksAndRequest(
         duplicates.incl(bid.root)
         bres.blocks.add(signedBlock)
         bres.roots.add(bid.root)
+
+  for root in stored:
+    overseer.missingEnvelopes.excl(root)
 
   debug "Missing envelopes roots request prepared",
     missing_peer_roots = slimLog(bres.blocks.toOpenArray(0, delim - 1)),
