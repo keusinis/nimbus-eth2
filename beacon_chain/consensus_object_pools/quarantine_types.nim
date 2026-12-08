@@ -62,7 +62,7 @@ func isFull*(self: MissingTable): bool =
 proc add*(self: var MissingTable, root: Eth2Digest) =
   if self.isFull():
     return
-  if self.items.hasKeyOrPut(root, MissingItem()):
+  if not self.items.hasKeyOrPut(root, MissingItem()):
     if not(isNil(self.event)):
       self.event.fire()
 

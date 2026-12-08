@@ -11,6 +11,7 @@
 import
   unittest2,
   stew/bitops2,
+  chronos,
   ../beacon_chain/spec/digest,
   ../beacon_chain/consensus_object_pools/quarantine_types
 
@@ -45,6 +46,15 @@ suite "Missing Table":
 
     mt.del(root1)
     check not mt.isFull()
+
+  test "Event fires only when a new root is added":
+    let event = newAsyncEvent()
+    var mt = MissingTable.init(event)
+    mt.add(root1)
+    check event.isSet()
+    event.clear()
+    mt.add(root1)
+    check not event.isSet()
 
   test "Check missing with exponential backoff":
     const maxRetries = 8

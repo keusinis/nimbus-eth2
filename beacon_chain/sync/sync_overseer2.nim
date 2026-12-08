@@ -2047,7 +2047,7 @@ proc handleEnvelopeVerificationErrors(
 
     entry.flags.incl(DagEntryFlag.MissingEnvelope)
     overseer.gloasEnvelopeQuarantine[].remove(signedBlock.root)
-    overseer.missingEnvelopes.incl(signedBlock.root)
+    overseer.gloasEnvelopeQuarantine[].addMissing(signedBlock.root)
 
   of SyncVerifierError.InvalidSidecars, SyncVerifierError.MissingSidecars:
     if peer.isSome() and (reason == SyncVerifierError.InvalidSidecars):
@@ -3811,15 +3811,23 @@ proc missingBlocksMonitoringLoop(
 
   debug "Block quarantine monitoring established"
 
+  # Roots this loop queued; other code also queues roots directly, so those are left alone
+  var queued: HashSet[Eth2Digest]
   try:
     while true:
       var roots: seq[Eth2Digest]
       await overseer.blockQuarantine[].missingEvent.wait()
-      overseer.missingRoots.clear()
-      let missingRoots = overseer.blockQuarantine[].checkMissing(high(int))
-      for record in missingRoots:
+      for record in overseer.blockQuarantine[].checkMissing(high(int)):
         overseer.addMissingBlocksRoot(record.root)
+        queued.incl(record.root)
         roots.add(record.root)
+      var stale: seq[Eth2Digest]
+      for root in queued:
+        if root notin overseer.blockQuarantine[].missing:
+          stale.add(root)
+      for root in stale:
+        queued.excl(root)
+        overseer.missingRoots.excl(root)
       if len(roots) > 0:
         debug "Missing block roots inserted into queue",
           block_roots = shortLog(roots), block_roots_length = len(roots)
@@ -3859,16 +3867,23 @@ proc missingEnvelopesMonitoringLoop(
 
   debug "Envelope quarantine monitoring established"
 
+  # Roots this loop queued; other code also queues roots directly, so those are left alone
+  var queued: HashSet[Eth2Digest]
   try:
     while true:
       var roots: seq[Eth2Digest]
       await overseer.gloasEnvelopeQuarantine[].missingEvent.wait()
-      overseer.missingEnvelopes.clear()
-      let missingRoots =
-        overseer.gloasEnvelopeQuarantine[].checkMissing(high(int))
-      for record in missingRoots:
+      for record in overseer.gloasEnvelopeQuarantine[].checkMissing(high(int)):
         overseer.addMissingEnvelopeRoot(record.root)
+        queued.incl(record.root)
         roots.add(record.root)
+      var stale: seq[Eth2Digest]
+      for root in queued:
+        if root notin overseer.gloasEnvelopeQuarantine[].missing:
+          stale.add(root)
+      for root in stale:
+        queued.excl(root)
+        overseer.missingEnvelopes.excl(root)
       if len(roots) > 0:
         debug "Missing envelope block roots inserted into queue",
           block_roots = shortLog(roots), block_roots_length = len(roots)

@@ -75,7 +75,6 @@ proc init*(T: typedesc[EnvelopeQuarantine]): T =
 
 proc addMissing*(self: var EnvelopeQuarantine, root: Eth2Digest) =
   self.missing.add(root)
-  self.missingEvent.fire()
 
 proc checkMissing*(self: var EnvelopeQuarantine, max: int): seq[FetchRecord] =
   self.missing.checkMissing(max)
