@@ -14,6 +14,7 @@ import
 
 from ../beacon_chain/consensus_object_pools/block_pools_types import
   ShufflingRef
+from ../beacon_chain/spec/beaconstate import dependent_root
 
 const
   EPOCHS_PER_SUBNET_SUBSCRIPTION = 256
@@ -201,3 +202,19 @@ suite "subnet tracker":
       (tracker.ptcSlots[1] and (1'u32 shl 0)) != 0   # Slot 32
       (tracker.ptcSlots[1] and (1'u32 shl 15)) != 0  # Slot 47
       (tracker.ptcSlots[1] and (1'u32 shl 31)) != 0  # Slot 63
+
+  test "should compute epoch 1 duties after epoch 0 from genesis":
+    var
+      tracker = ActionTracker.init(
+        default(UInt256), false, EPOCHS_PER_SUBNET_SUBSCRIPTION, SUBNETS_PER_NODE)
+      beaconProposers: array[SLOTS_PER_EPOCH, Opt[ValidatorIndex]]
+      state = (ref phase0.HashedBeaconState)()
+    state.data.slot = Slot(1)
+
+    tracker.updateActions(
+      ShufflingRef(epoch: Epoch(0), attester_dependent_root: ZERO_HASH),
+      beaconProposers)
+
+    check:
+      not tracker.needsUpdate(state[], Epoch(0))
+      tracker.needsUpdate(state[], Epoch(1))
