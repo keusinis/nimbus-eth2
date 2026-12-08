@@ -3884,6 +3884,11 @@ proc missingEnvelopesMonitoringLoop(
       for root in stale:
         queued.excl(root)
         overseer.missingEnvelopes.excl(root)
+        # Gossip-delivered envelopes never clear this flag otherwise
+        if overseer.consensusManager.dag.db.containsExecutionPayloadEnvelope(
+            root):
+          overseer.sdag.getRootEntry(root).isErrOr:
+            value.flags.excl(DagEntryFlag.MissingEnvelope)
       if len(roots) > 0:
         debug "Missing envelope block roots inserted into queue",
           block_roots = shortLog(roots), block_roots_length = len(roots)
